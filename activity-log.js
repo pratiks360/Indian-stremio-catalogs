@@ -67,7 +67,18 @@ function localSeed({ infoHash, releaseTitle, phase, success, errorMsg, duration_
  * @returns {{stream_search:Array, user_click:Array, torrent_fetch:Array, catalog_refresh:Array, rd_action:Array, local_seed:Array}}
  * Latest MAX_ROWS_PER_TAB per type, newest first. Malformed lines skipped.
  */
+// /activity re-reads and re-parses the whole log on every load; reuse the
+// parsed buckets until the file's mtime/size changes (any append changes both).
+let readCache = { sig: null, buckets: null };
+
 function readAll() {
+  let sig = null;
+  try {
+    const st = fs.statSync(STORE_PATH);
+    sig = `${st.mtimeMs}:${st.size}`;
+  } catch { /* missing file → fall through, readFileSync below returns empty buckets */ }
+  if (sig && readCache.sig === sig) return readCache.buckets;
+
   const buckets = {
     stream_search: [], user_click: [], torrent_fetch: [], catalog_refresh: [], rd_action: [], local_seed: []
   };
@@ -92,6 +103,7 @@ function readAll() {
     bucket.push(entry);
   }
 
+  readCache = { sig, buckets };
   return buckets;
 }
 
