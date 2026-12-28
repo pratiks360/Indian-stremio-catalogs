@@ -304,13 +304,18 @@ async function getStreams(type, id, baseUrl) {
   const streams = [];
   let rdEligible = 0;
 
+  // A full VPS disk makes localseed refuse every new download mid-play, so
+  // don't offer Local at all and say why in the stream list itself.
+  const disk = localseed.isEnabled() ? localseed.diskStatus() : null;
+  const diskLow = Boolean(disk && disk.low);
+
   for (const item of hydrated) {
     // Direct is always available and always listed first: it is the option
     // that cannot get a tracker account banned.
     streams.push(toDirectStream(item, season, episode));
 
     if (item.torrent.hasPasskey) {
-      if (localseed.isEnabled()) {
+      if (localseed.isEnabled() && !diskLow) {
         const local = toLocalSeedStream(item, season, episode);
         local.url = `${baseUrl}/local/resolve/${local._payload}`;
         delete local._payload;
@@ -334,6 +339,14 @@ async function getStreams(type, id, baseUrl) {
     const bC = b.title.startsWith('[in your RD]') ? 0 : 1;
     return aC - bC;
   });
+
+  if (diskLow) {
+    streams.unshift({
+      name: '⚠️ VPS disk full',
+      title: `Disk ${disk.usedPct}% used (${fmtSize(disk.freeBytes)} free) — Local downloads disabled until space is freed. Tap for details.`,
+      externalUrl: `${baseUrl}/activity`
+    });
+  }
 
   if (config.PREFETCH_NEXT_EPISODE && type === 'series' && season != null && episode != null) {
     prefetchNextEpisode(title, season, episode).catch(() => {});

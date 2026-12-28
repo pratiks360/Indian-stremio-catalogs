@@ -146,7 +146,7 @@ if (!STREAMING) {
   console.warn('[manifest] stream resource not advertised — PROWLARR_API_KEY is not set');
 }
 
-const ADDON_VERSION = '0.3.5';
+const ADDON_VERSION = '0.3.6';
 
 const manifest = {
   id: ADDON_ID,
@@ -310,7 +310,7 @@ async function main() {
       ? { enabled: true, active: localseed.listActive(), mounted: localseed.listMounted(), capBytes: config.LOCALSEED.DRIVE_CAP_BYTES }
       : { enabled: false };
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.send(renderActivityPage(activityLog.readAll(), localseedInfo, friendRecs.list()));
+    res.send(renderActivityPage(activityLog.readAll(), localseedInfo, friendRecs.list(), localseed.isEnabled() ? localseed.diskStatus() : null));
   });
 
   // Manual catalog refresh from the /activity page's button. No auth on this

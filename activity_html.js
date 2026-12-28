@@ -222,7 +222,10 @@ function renderFriendRecsSection(items) {
  *   Drive mount isn't configured on this box.
  * @param {Array} [friendRecsItems] lib/friend_recs.js's list() — omitted defaults to empty.
  */
-function renderActivityPage(buckets, localseedInfo, friendRecsItems) {
+function renderActivityPage(buckets, localseedInfo, friendRecsItems, disk) {
+  const diskBanner = disk && disk.low
+    ? `<div class="diskwarn">⚠️ VPS disk ${disk.usedPct}% full — only ${fmtBytes(disk.freeBytes)} free of ${fmtBytes(disk.totalBytes)}. New Local downloads are disabled until space is freed (delete files in the Files tab).</div>`
+    : '';
   const ls = localseedInfo && localseedInfo.enabled ? localseedInfo : null;
 
   const panels = TABS.map((tab, i) => {
@@ -282,6 +285,7 @@ function renderActivityPage(buckets, localseedInfo, friendRecsItems) {
   .refreshbtn:hover { background: rgba(128,128,128,0.2); }
   .refreshbtn:disabled { opacity: 0.5; cursor: default; }
   .refreshstatus { font-size: 0.8rem; color: #888; margin-top: 0.35rem; }
+  .diskwarn { background: rgba(192,57,43,0.15); border: 1px solid #c0392b; color: #c0392b; border-radius: 8px; padding: 0.7rem 1rem; margin-bottom: 1rem; font-weight: 600; }
   #filesDeleteBtn { margin-bottom: 0.6rem; }
   .loc { font-size: 0.75rem; padding: 0.1rem 0.45rem; border-radius: 4px; font-weight: 600; }
   .loc-vps { background: rgba(52,152,219,0.18); color: #3498db; }
@@ -305,6 +309,7 @@ function renderActivityPage(buckets, localseedInfo, friendRecsItems) {
       <p class="refreshstatus" id="refreshStatus"></p>
     </div>
   </div>
+  ${diskBanner}
   <div class="summary">${summaryCards}</div>
   ${renderFriendRecsSection(friendRecsItems || [])}
   <div class="tabs">${tabButtons}</div>
