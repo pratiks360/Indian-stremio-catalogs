@@ -72,16 +72,27 @@ design avoids is *accumulating* every download there permanently.
    HTTP response. Stremio's own range requests naturally throttle to
    download progress — standard WebTorrent server behavior, no custom
    buffering needed.
-4. On download completion: the addon moves the finished file from
-   `data/localseed/` to `/mnt/gdrive/stremio-seed/`, named/tagged by the
-   release's infoHash (dedupe key — same role `guid` plays in
-   `lib/prowlarr.js`'s existing disk cache). This frees local disk
-   immediately; the move itself is safe because the file is complete and no
-   longer being written — the risky case (reading a file on the mount while
-   it's still being written) never occurs.
-5. The torrent keeps seeding locally for a configured window after
-   completion (24h default, ratio/goodwill) before WebTorrent removes it —
-   independent of the move to the mount, which already happened in step 4.
+4. On download completion: the finished file is NOT moved straight to the
+   mount. It first has to re-upload at least `MIN_SEED_RATIO_PCT` (30%
+   default) of what it downloaded — tracker-ratio sense — or
+   `SEED_WINDOW_MS` (24h default) elapses, whichever comes first. The
+   torrent keeps seeding on local disk toward that target (re-checked on
+   every piece the swarm pulls from us, plus a failsafe timer at the
+   window end), because the point of the seedbox is to give a share back
+   to the swarm — moving the instant a download finished was observed live
+   to produce ~0% uploads (7.6 MB re-seeded of a 6.4 GB file). A
+   `seed-wait` activity row records when a download parks below the target.
+5. Once the ratio target is met (or the window elapses), the addon moves
+   the finished file from `data/localseed/` to `/mnt/gdrive/stremio-seed/`,
+   named/tagged by the release's infoHash (dedupe key — same role `guid`
+   plays in `lib/prowlarr.js`'s existing disk cache). This frees local
+   disk; the move itself is safe because the file is complete and no
+   longer being written — the risky case (reading a file on the mount
+   while it's still being written) never occurs. WebTorrent keeps
+   announcing for the remainder of the window (bonus uploads; total
+   lifetime is one `SEED_WINDOW_MS` from completion) before removing it
+   entirely, and a `seed-window-end` activity row records the torrent's
+   final cumulative seeded totals.
 
 ## Concurrency & Memory
 

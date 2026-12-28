@@ -140,6 +140,18 @@ const config = {
     MAX_CONCURRENT: 3,
     RSS_CEILING_BYTES: 300 * 1024 * 1024,
     MIN_FREE_BYTES: 5 * 1024 * 1024 * 1024,
+    // After a download completes, the finished file stays on local disk
+    // seeding until it has re-uploaded at least this % of what it
+    // downloaded (tracker-ratio sense — see lib/localseed.js's
+    // seedSnapshot), or SEED_WINDOW_MS elapses, whichever comes first;
+    // only then is it moved onto the mount. Without a floor, moving the
+    // moment a download finishes produced ~0% uploads (observed live: 7.6
+    // MB re-seeded of a 6.4 GB file) — the seedbox gives nothing back.
+    MIN_SEED_RATIO_PCT: Number(process.env.MIN_SEED_RATIO_PCT || 30),
+    // Max time after download completion that the torrent may keep seeding
+    // toward MIN_SEED_RATIO_PCT before it is moved to the mount and
+    // dropped from the client — a torrent with no interested peers is
+    // never parked (on local disk or in the client) past this window.
     SEED_WINDOW_MS: 24 * 60 * 60 * 1000,
     DRIVE_CAP_BYTES: 12 * 1024 * 1024 * 1024,
     // Optional enable-flag for direct-from-Drive streaming of mounted
