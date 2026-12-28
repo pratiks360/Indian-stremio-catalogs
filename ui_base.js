@@ -152,7 +152,7 @@ input[type=checkbox] { accent-color: var(--accent); width: 1rem; height: 1rem; }
 .list li { display: flex; align-items: center; gap: 0.75rem; padding: 0.55rem 0.85rem; border-bottom: 1px solid var(--line); }
 .list li:last-child { border-bottom: 0; }
 .list .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.list .dim { color: var(--muted); }
+.dim { color: var(--muted); font-weight: 400; }
 .iconbtn { display: inline-grid; place-items: center; width: 2rem; height: 2rem; color: var(--muted); background: none; border: 0; border-radius: 6px; cursor: pointer; }
 .iconbtn:hover { color: var(--bad); background: var(--bad-bg); }
 
@@ -174,6 +174,32 @@ input[type=checkbox] { accent-color: var(--accent); width: 1rem; height: 1rem; }
   .filter input { width: 100%; }
   .cat { grid-template-columns: 1fr; }
   .nav { order: 3; width: 100%; }
+}
+[hidden] { display: none !important; }
+@media (max-width: 720px) {
+  body { font-size: 15px; }
+  h1 { font-size: 1.15rem; }
+  .brand { font-size: 0.95rem; }
+  .health { grid-template-columns: repeat(2, 1fr); }
+  .btn, .tab { min-height: 2.75rem; }
+  .filter input { min-height: 2.75rem; font-size: 16px; }
+  .filter .ic { top: 0.85rem; }
+  .add textarea { font-size: 16px; }
+  .iconbtn { width: 2.75rem; height: 2.75rem; }
+  input[type=checkbox] { width: 1.35rem; height: 1.35rem; }
+  .actions, .add .row { flex-wrap: wrap; }
+  .tablewrap { overflow: visible; background: none; border: 0; }
+  table, tbody, tr, td { display: block; }
+  thead { display: none; }
+  tbody tr { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; margin-bottom: 0.6rem; padding: 0.35rem 0.85rem; }
+  tbody tr:hover { background: var(--surface); }
+  td { display: flex; justify-content: space-between; gap: 1rem; padding: 0.3rem 0; border: 0; max-width: none; text-align: right; white-space: normal; overflow: visible; word-break: break-word; }
+  td::before { content: attr(data-label); flex: none; color: var(--muted); font-size: 12px; text-align: left; padding-top: 2px; }
+  td.mono::before { font-family: system-ui, sans-serif; }
+  td.sel { justify-content: flex-start; width: auto; }
+  td.sel::before, td.none::before { display: none; }
+  td.none { display: block; text-align: center; }
+  td.clip, td.nowrap { white-space: normal; max-width: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

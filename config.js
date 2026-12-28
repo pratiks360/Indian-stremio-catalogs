@@ -153,6 +153,10 @@ const config = {
     // dropped from the client — a torrent with no interested peers is
     // never parked (on local disk or in the client) past this window.
     SEED_WINDOW_MS: 24 * 60 * 60 * 1000,
+    // Files untouched (not played, not written) for this many days are
+    // deleted by the daily sweep — from the Drive mount and from leftover
+    // local downloads. 0 disables. See lib/localseed.js's sweepExpired().
+    AUTO_DELETE_DAYS: process.env.LOCALSEED_AUTO_DELETE_DAYS === undefined ? 15 : Number(process.env.LOCALSEED_AUTO_DELETE_DAYS),
     DRIVE_CAP_BYTES: 12 * 1024 * 1024 * 1024,
     // Optional enable-flag for direct-from-Drive streaming of mounted
     // files (see lib/localseed.js's driveMediaUrl()) instead of proxying

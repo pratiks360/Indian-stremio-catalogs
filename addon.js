@@ -146,7 +146,7 @@ if (!STREAMING) {
   console.warn('[manifest] stream resource not advertised — PROWLARR_API_KEY is not set');
 }
 
-const ADDON_VERSION = '0.3.7';
+const ADDON_VERSION = '0.3.8';
 
 const manifest = {
   id: ADDON_ID,
@@ -307,7 +307,7 @@ async function main() {
 
   app.get('/activity', (_, res) => {
     const localseedInfo = localseed.isEnabled()
-      ? { enabled: true, active: localseed.listActive(), mounted: localseed.listMounted(), capBytes: config.LOCALSEED.DRIVE_CAP_BYTES }
+      ? { enabled: true, active: localseed.listActive(), mounted: localseed.listMounted(), capBytes: config.LOCALSEED.DRIVE_CAP_BYTES, drive: localseed.driveStatus(), autoDeleteDays: config.LOCALSEED.AUTO_DELETE_DAYS }
       : { enabled: false };
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.send(renderActivityPage(activityLog.readAll(), localseedInfo, friendRecs.list(), localseed.isEnabled() ? localseed.diskStatus() : null, ADDON_VERSION));
@@ -447,9 +447,9 @@ async function main() {
 
   // Same daily cadence: keep the Google Drive mount under its usage cap.
   if (localseed.isEnabled()) {
-    localseed.sweepEviction().catch(err => console.error('[localseed] eviction sweep failed:', err.message));
+    localseed.sweepAll().catch(err => console.error('[localseed] daily sweep failed:', err.message));
     setInterval(() => {
-      localseed.sweepEviction().catch(err => console.error('[localseed] eviction sweep failed:', err.message));
+      localseed.sweepAll().catch(err => console.error('[localseed] daily sweep failed:', err.message));
     }, REFRESH_INTERVAL_MS);
   }
 }

@@ -116,6 +116,7 @@ function computeSummary(buckets) {
 function fmtBytes(n) {
   if (!n) return '0 MB';
   const gb = n / 1073741824;
+  if (gb >= 1024) return `${(gb / 1024).toFixed(2)} TB`;
   return gb >= 1 ? `${gb.toFixed(2)} GB` : `${Math.round(n / 1048576)} MB`;
 }
 
@@ -140,11 +141,19 @@ function fmtAgo(ms) {
  * finished files on the Drive mount (listMounted()), one table, a Location
  * column to tell them apart, checkboxes + bulk delete (POST /admin/delete-file).
  */
-function renderFilesPanel(active, mounted, capBytes) {
+function renderFilesPanel(ls, disk) {
+  const { active, mounted, capBytes, drive, autoDeleteDays } = ls;
+  const expiry = ms => {
+    if (!autoDeleteDays) return '';
+    const left = Math.ceil((ms + autoDeleteDays * 86400000 - Date.now()) / 86400000);
+    return left > 0 ? ` · auto-deletes in ${left}d` : ' · auto-deletes today';
+  };
+
   const activeRows = active.map(t => `<tr>
       <td class="sel"><input type="checkbox" class="filerow" data-location="vps" data-id="${esc(t.infoHash)}" aria-label="Select ${esc(t.title)}"></td>
       <td class="clip">${esc(t.title)}</td>
-      <td><span class="chip vps">VPS</span></td>
+      <td><span class="chip vps">Local</span></td>
+      <td class="clip mono">${esc(t.path)}</td>
       <td class="nowrap">${fmtBytes(t.downloadedBytes)} / ${fmtBytes(t.totalBytes)}</td>
       <td class="nowrap"><span class="progress" aria-hidden="true"><i style="width:${Math.min(100, t.progressPct)}%"></i></span>${t.progressPct}% · ${fmtSpeed(t.downloadSpeedBps)} · ${esc(t.peers)} peers</td>
     </tr>`);
@@ -153,29 +162,34 @@ function renderFilesPanel(active, mounted, capBytes) {
       <td class="sel"><input type="checkbox" class="filerow" data-location="gdrive" data-id="${esc(m.file)}" aria-label="Select ${esc(m.releaseTitle || m.file)}"></td>
       <td class="clip">${esc(m.releaseTitle || m.file)}</td>
       <td><span class="chip gdrive">Drive</span></td>
+      <td class="clip mono">${esc(m.path || m.file)}</td>
       <td class="nowrap">${fmtBytes(m.sizeBytes)}</td>
-      <td class="nowrap">Played ${fmtAgo(m.lastPlayed)}</td>
+      <td class="nowrap">Played ${fmtAgo(m.lastPlayed)}${m.lastPlayed ? expiry(m.lastPlayed) : ''}</td>
     </tr>`);
 
   const rows = [...activeRows, ...mountedRows];
   const tbody = rows.length
     ? rows.join('')
-    : '<tr><td class="none" colspan="5">Nothing on the VPS or the Drive mount. Local downloads appear here while they run.</td></tr>';
+    : '<tr><td class="none" colspan="6">Nothing on local disk or the Drive mount. Local downloads appear here while they run.</td></tr>';
 
-  const totalBytes = mounted.reduce((a, m) => a + (m.sizeBytes || 0), 0);
-  const usage = capBytes
-    ? `${fmtBytes(totalBytes)} of ${fmtBytes(capBytes)} Drive cap (${Math.round(totalBytes / capBytes * 100)}%)`
-    : `${fmtBytes(totalBytes)} on Drive`;
+  const driveUsed = mounted.reduce((a, m) => a + (m.sizeBytes || 0), 0);
+  const space = [
+    disk ? `<div><dt>Local disk free</dt><dd>${fmtBytes(disk.freeBytes)} <span class="dim">of ${fmtBytes(disk.totalBytes)} · ${disk.usedPct}% used</span></dd></div>` : '',
+    drive ? `<div><dt>Drive free</dt><dd>${fmtBytes(drive.freeBytes)} <span class="dim">of ${fmtBytes(drive.totalBytes)}</span></dd></div>` : '',
+    capBytes ? `<div><dt>Drive cap used</dt><dd>${fmtBytes(driveUsed)} <span class="dim">of ${fmtBytes(capBytes)} · ${Math.round(driveUsed / capBytes * 100)}%</span></dd></div>` : '',
+    autoDeleteDays ? `<div><dt>Auto-delete</dt><dd>${autoDeleteDays} days <span class="dim">unused</span></dd></div>` : ''
+  ].join('');
 
   return `
     <section class="panel" id="panel-files" role="tabpanel" hidden>
-      <p class="meta">${active.length} downloading on the VPS · ${mounted.length} on Drive · ${usage}</p>
+      <dl class="health">${space}</dl>
+      <p class="meta">${active.length} on local disk (downloading or seeding) · ${mounted.length} on Drive</p>
       <div class="actions">
         <button class="btn danger" id="filesDeleteBtn" disabled>${icon('trash')}<span>Delete selected</span></button>
         <span class="status" id="filesCount" aria-live="polite"></span>
       </div>
       <div class="tablewrap"><table>
-        <thead><tr><th class="sel"><input type="checkbox" id="selAll" aria-label="Select all"></th><th>File</th><th>Location</th><th>Size</th><th>Status</th></tr></thead>
+        <thead><tr><th class="sel"><input type="checkbox" id="selAll" aria-label="Select all"></th><th>File</th><th>Location</th><th>Path</th><th>Size</th><th>Status</th></tr></thead>
         <tbody>${tbody}</tbody>
       </table></div>
     </section>`;
@@ -242,6 +256,14 @@ const SCRIPT = `
   });
   filter.addEventListener('input', applyFilter);
   show('panel-' + location.hash.slice(1), false);
+
+  // Label every cell from its column header so tables can stack as cards on phones.
+  document.querySelectorAll('table').forEach(function (t) {
+    var heads = [].slice.call(t.querySelectorAll('thead th')).map(function (h) { return h.textContent; });
+    t.querySelectorAll('tbody tr').forEach(function (tr) {
+      [].slice.call(tr.children).forEach(function (td, i) { if (heads[i]) td.setAttribute('data-label', heads[i]); });
+    });
+  });
 
   // Truncated cells get their full text on hover.
   document.querySelectorAll('td.clip').forEach(function (td) { td.title = td.textContent; });
@@ -349,7 +371,7 @@ function renderActivityPage(buckets, localseedInfo, friendRecsItems, disk, versi
       </section>`;
   }).join('');
 
-  const panels = logPanels + (ls ? renderFilesPanel(ls.active, ls.mounted, ls.capBytes) : '') + renderFriendsPanel(friendRecsItems || []);
+  const panels = logPanels + (ls ? renderFilesPanel(ls, disk) : '') + renderFriendsPanel(friendRecsItems || []);
 
   const diskBanner = disk && disk.low
     ? `<div class="alert" role="alert">${icon('alert', 18)}<div><strong>VPS disk ${disk.usedPct}% full</strong><br>Only ${fmtBytes(disk.freeBytes)} free of ${fmtBytes(disk.totalBytes)}. New Local downloads are disabled until space is freed — delete files in the Files tab.</div></div>`
