@@ -15,6 +15,7 @@
 
 const config = require('./config');
 const cache = require('./cache');
+const { byReleaseDesc } = require('./lib/charts');
 const tmdb = require('./tmdb');
 const rd = require('./lib/realdebrid');
 const activityLog = require('./activity-log');
@@ -155,7 +156,7 @@ async function getCatalog(type) {
 
   const metas = payload.items
     .filter(it => !type || it.type === type)
-    .sort((a, b) => String(b.addedAt || '').localeCompare(String(a.addedAt || '')))
+    .sort(byReleaseDesc)
     .slice(0, config.MAX_ITEMS)
     .map(toMeta);
 

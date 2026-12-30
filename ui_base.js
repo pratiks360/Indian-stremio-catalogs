@@ -175,6 +175,14 @@ input[type=checkbox] { accent-color: var(--accent); width: 1rem; height: 1rem; }
   .cat { grid-template-columns: 1fr; }
   .nav { order: 3; width: 100%; }
 }
+.posters { list-style: none; margin: 0; padding: 0 0 0.5rem; display: flex; gap: 0.85rem; overflow-x: auto; scroll-snap-type: x proximity; }
+.posters li { flex: none; width: 120px; scroll-snap-align: start; }
+.posters a { display: flex; flex-direction: column; gap: 0.15rem; color: var(--text); text-decoration: none; }
+.posters img, .noposter { display: block; width: 120px; height: 180px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); background: var(--raised); margin-bottom: 0.25rem; }
+.posters a:hover img { border-color: var(--accent); }
+.ptitle { font-size: 13px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.posters .dim { font-size: 12px; }
+
 [hidden] { display: none !important; }
 @media (max-width: 720px) {
   body { font-size: 15px; }
@@ -223,6 +231,7 @@ function shell({ title, active, body, script = '', version = '' }) {
   <div class="brand">Desi StreamHouse${version ? `<small>v${esc(version)}</small>` : ''}</div>
   <nav class="nav" aria-label="Pages">
     <a href="/activity"${active === 'activity' ? ' aria-current="page"' : ''}>Activity</a>
+    <a href="/catalogs"${active === 'catalogs' ? ' aria-current="page"' : ''}>Catalogs</a>
     <a href="/runlog"${active === 'runlog' ? ' aria-current="page"' : ''}>Run log</a>
   </nav>
 </div></header>

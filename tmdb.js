@@ -287,7 +287,8 @@ async function resolveUncached(title, type, year, providerId, dubbed) {
     poster: c.poster_path ? TMDB_IMAGE_BASE + c.poster_path : null,
     description: c.overview || '',
     year: date ? Number(date.slice(0, 4)) : null,
-    language: c.original_language
+    language: c.original_language,
+    releaseDate: date
   };
 }
 
@@ -460,7 +461,8 @@ async function discoverByProvider(providerId, type, limit = config.MAX_ITEMS) {
       poster: c.poster_path ? TMDB_IMAGE_BASE + c.poster_path : null,
       description: c.overview || '',
       year: date ? Number(date.slice(0, 4)) : null,
-      language: c.original_language
+      language: c.original_language,
+      releaseDate: date
     });
   }
   return out;

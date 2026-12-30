@@ -12,38 +12,37 @@ const config = require('./config');
 const cache = require('./cache');
 const tmdb = require('./tmdb');
 const runlog = require('./runlog');
+const { byReleaseDesc } = require('./lib/charts');
 const activityLog = require('./activity-log');
 
 const PLATFORMS = {
   netflix: {
     id: 'netflix',
     name: 'Netflix India',
+    feedName: /netflix/i,
     source: require('./sources/netflix'),
     providerId: config.WATCH_PROVIDERS.netflix,
     ttl: config.TTL.netflix
   },
 
-  // The three platforms below have no usable scraper: Amazon publishes no
-  // chart at all, and SonyLIV/JioHotstar are still behind Akamai. They are
-  // explicitly opted in to TMDB Discover (JustWatch data) as their title
-  // source. Netflix and ZEE5 deliberately do NOT get this — if their scrapers
-  // break we want an empty catalog and a loud log, not substituted data.
+  // Prime, JioHotstar and SonyLIV fall back to TMDB Discover only if their
+  // scraper fails and no recent saved chart exists. Netflix and ZEE5
+  // deliberately do NOT — if theirs break we want an empty catalog and a loud
+  // log, not substituted data.
   primevideo: {
     id: 'primevideo',
     name: 'Amazon Prime Video India',
-    source: null,
+    feedName: /prime|amazon/i,
+    source: require('./sources/primevideo'),
     allowDiscover: true,
     providerId: config.WATCH_PROVIDERS.primevideo,
     ttl: config.TTL.primevideo
   },
 
-  // The three below are Discover-only for now — same deal as Prime, but for a
-  // different reason: their rankings exist, we just have not captured the
-  // endpoints yet. Each gets a `source` module in sources/ as it is captured;
-  // nothing else here has to change when that happens.
   zee5: {
     id: 'zee5',
     name: 'ZEE5 India',
+    feedName: /zee/i,
     source: require('./sources/zee5'),
     providerId: config.WATCH_PROVIDERS.zee5,
     ttl: config.TTL.zee5
@@ -52,7 +51,9 @@ const PLATFORMS = {
   jiohotstar: {
     id: 'jiohotstar',
     name: 'JioHotstar India',
-    source: null,
+    feedName: /hotstar/i,
+    source: require('./sources/jiohotstar'),
+    chartNote: '(JustWatch India chart)',
     allowDiscover: true,
     providerId: config.WATCH_PROVIDERS.jiohotstar,
     ttl: config.TTL.jiohotstar
@@ -61,7 +62,8 @@ const PLATFORMS = {
   sonyliv: {
     id: 'sonyliv',
     name: 'SonyLIV India',
-    source: null,
+    feedName: /sony/i,
+    source: require('./sources/sonyliv'),
     allowDiscover: true,
     providerId: config.WATCH_PROVIDERS.sonyliv,
     ttl: config.TTL.sonyliv
@@ -99,7 +101,7 @@ async function build(platformId) {
       if (series.length) runlog.record(`platform:${platformId}-series`, series, false);
       runlog.record(`platform:${platformId}-trending`, items, true);
       activityLog.catalogRefresh({ platform: platformId, itemsAdded: items.length, duration_ms: Date.now() - t0 });
-      return { items, origin: 'scrape', at: Date.now() };
+      return { items, latest: await latestFor(platform), origin: 'scrape', at: Date.now() };
     }
     console.error(`[${platformId}] nothing resolved from ranking -> TMDB Discover fallback`);
   }
@@ -121,7 +123,7 @@ async function build(platformId) {
   if (series.length) runlog.record(`platform:${platformId}-series`, series, false);
   runlog.record(`platform:${platformId}-trending`, items, true);
   activityLog.catalogRefresh({ platform: platformId, itemsAdded: items.length, duration_ms: Date.now() - t0 });
-  return { items, origin: 'discover', at: Date.now() };
+  return { items, latest: await latestFor(platform), origin: 'discover', at: Date.now() };
 }
 
 /**
@@ -135,11 +137,7 @@ async function getCatalog(platformId, type) {
 
   const payload = await cache.get(`catalog:${platformId}`, platform.ttl, () => build(platformId));
 
-  const metas = payload.items
-    .filter(it => it.type === type)
-    .sort((a, b) => a.rank - b.rank)
-    .slice(0, config.MAX_ITEMS)
-    .map(it => toMeta(it, platform, payload.origin));
+  const metas = newestWithTop(payload, platform, type);
 
   return { metas, origin: payload.origin };
 }
@@ -167,10 +165,7 @@ async function getTrendingCatalog(platformId) {
 
   const payload = await cache.get(`catalog:${platformId}`, platform.ttl, () => build(platformId));
 
-  const metas = [...payload.items]
-    .sort((a, b) => a.rank - b.rank || (a.type === b.type ? 0 : a.type === 'movie' ? -1 : 1))
-    .slice(0, config.MAX_ITEMS)
-    .map(it => toMeta(it, platform, payload.origin));
+  const metas = newestWithTop(payload, platform);
 
   return { metas, origin: payload.origin };
 }
@@ -180,8 +175,11 @@ async function getTrendingCatalog(platformId) {
  * stream addon resolves against it.
  */
 function toMeta(item, platform, origin) {
-  const parts = [`#${item.rank} on ${platform.name}`];
+  const parts = [origin === 'latest'
+    ? `New on ${platform.name} · ${item.releaseDate}`
+    : `#${item.rank} on ${platform.name}`];
   if (origin === 'discover') parts.push('(popularity via JustWatch/TMDB)');
+  else if (origin !== 'latest' && platform.chartNote) parts.push(platform.chartNote);
   if (item.description) parts.push('\n\n' + item.description);
 
   return {
@@ -203,18 +201,65 @@ function toMeta(item, platform, origin) {
  * under the same custom trending type used elsewhere in this addon.
  */
 const LANGUAGE_CATALOGS = {
-  'marathi-latest': { id: 'marathi-latest', name: 'Marathi — Latest Releases', language: 'mr' }
+  'marathi-latest': { id: 'marathi-latest', name: 'Marathi — Latest Releases', language: 'mr' },
+  'new-ott': { id: 'new-ott', name: 'New on OTT — This Week', source: require('./sources/filmychill') }
 };
+
+/** This platform's new releases, newest first. Never fails the chart build. */
+async function latestFor(platform) {
+  try {
+    // One feed serves all five platforms — don't refetch it per platform.
+    const all = await cache.get('releases:new-ott', 60 * 60 * 1000,
+      () => releaseItems(LANGUAGE_CATALOGS['new-ott'].source));
+    return all
+      .filter(it => platform.feedName.test(it.platform))
+      .sort((a, b) => b.releaseDate.localeCompare(a.releaseDate));
+  } catch (err) {
+    console.warn(`[${platform.id}] no release feed (${err.message})`);
+    return [];
+  }
+}
+
+/** The platform's new releases plus its chart, each title once, newest release first. */
+function newestWithTop(payload, platform, type) {
+  const latest = (payload.latest || []).filter(it => !type || it.type === type);
+  const seen = new Set(latest.map(it => it.imdb_id));
+  const top = payload.items.filter(it => (!type || it.type === type) && !seen.has(it.imdb_id));
+  return [
+    ...latest.map(it => ({ it, origin: 'latest' })),
+    ...top.map(it => ({ it, origin: payload.origin }))
+  ]
+    .sort((a, b) => byReleaseDesc(a.it, b.it))
+    .slice(0, config.MAX_ITEMS)
+    .map(({ it, origin }) => toMeta(it, platform, origin));
+}
+
+/** A release feed hydrated against TMDB, keeping the feed's date and platform. */
+async function releaseItems(source) {
+  const releases = await source.getReleases();
+  const items = await tmdb.resolveMany(releases);
+  return items.map(it => {
+    const r = releases[it.rank - 1];
+    return { ...it, releaseDate: r.releaseDate || it.releaseDate, platform: r.platform };
+  });
+}
 
 async function buildLanguageCatalog(catalogId) {
   const cfg = LANGUAGE_CATALOGS[catalogId];
   if (!cfg) throw new Error(`unknown language catalog: ${catalogId}`);
   const t0 = Date.now();
 
-  const [movies, series] = await Promise.all([
-    tmdb.discoverLatestByLanguage(cfg.language, 'movie'),
-    tmdb.discoverLatestByLanguage(cfg.language, 'series')
-  ]);
+  let movies, series;
+  if (cfg.source) {
+    const all = await releaseItems(cfg.source);
+    movies = all.filter(it => it.type === 'movie');
+    series = all.filter(it => it.type === 'series');
+  } else {
+    [movies, series] = await Promise.all([
+      tmdb.discoverLatestByLanguage(cfg.language, 'movie'),
+      tmdb.discoverLatestByLanguage(cfg.language, 'series')
+    ]);
+  }
   const items = [...movies, ...series];
   if (movies.length) runlog.record(`lang:${catalogId}-movie`, movies, false);
   if (series.length) runlog.record(`lang:${catalogId}-series`, series, false);
@@ -240,7 +285,7 @@ async function getLanguageCatalog(catalogId) {
   // from discoverLatestByLanguage is per-type only, release date is the real
   // cross-type ordering for a "latest" row.
   const metas = [...payload.items]
-    .sort((a, b) => String(b.releaseDate || '').localeCompare(String(a.releaseDate || '')))
+    .sort(byReleaseDesc)
     .slice(0, config.MAX_ITEMS)
     .map(it => toLanguageMeta(it, cfg));
 
@@ -248,7 +293,9 @@ async function getLanguageCatalog(catalogId) {
 }
 
 function toLanguageMeta(item, cfg) {
-  const parts = [`New in ${cfg.name.split(' — ')[0]} (via JustWatch/TMDB)`];
+  const parts = [cfg.source
+    ? `New on ${item.platform}${item.releaseDate ? ` · ${item.releaseDate}` : ''} (via FilmyChill)`
+    : `New in ${cfg.name.split(' — ')[0]} (via JustWatch/TMDB)`];
   if (item.description) parts.push('\n\n' + item.description);
 
   return {

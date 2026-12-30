@@ -12,6 +12,7 @@ const stream = require('./stream');
 const debridCatalog = require('./debrid_catalog');
 const activityLog = require('./activity-log');
 const { renderActivityPage } = require('./activity_html');
+const { renderCatalogsPage } = require('./catalogs_html');
 const localseed = require('./lib/localseed');
 const localseedCatalog = require('./lib/localseed_catalog');
 const friendRecs = require('./lib/friend_recs');
@@ -42,6 +43,18 @@ if (unservable.length) {
 }
 
 const catalogs = [];
+// Listed first: newest releases lead the home screen.
+// Language-scoped "latest releases" rows — not tied to any single platform.
+// Same merged movie+series treatment as the per-platform Trending rows.
+for (const cfg of Object.values(LANGUAGE_CATALOGS)) {
+  catalogs.push({
+    type: TRENDING_TYPE,
+    id: `iott-lang-${cfg.id}`,
+    name: cfg.name,
+    extra: [{ name: 'skip', isRequired: false }]
+  });
+}
+
 for (const p of servable) {
   for (const type of ['movie', 'series']) {
     catalogs.push({
@@ -55,17 +68,6 @@ for (const p of servable) {
     type: TRENDING_TYPE,
     id: `iott-${p.id}-trending`,
     name: `${p.name} — Trending`,
-    extra: [{ name: 'skip', isRequired: false }]
-  });
-}
-
-// Language-scoped "latest releases" rows — not tied to any single platform.
-// Same merged movie+series treatment as the per-platform Trending rows.
-for (const cfg of Object.values(LANGUAGE_CATALOGS)) {
-  catalogs.push({
-    type: TRENDING_TYPE,
-    id: `iott-lang-${cfg.id}`,
-    name: cfg.name,
     extra: [{ name: 'skip', isRequired: false }]
   });
 }
@@ -146,7 +148,7 @@ if (!STREAMING) {
   console.warn('[manifest] stream resource not advertised — PROWLARR_API_KEY is not set');
 }
 
-const ADDON_VERSION = '0.3.8';
+const ADDON_VERSION = '0.4.0';
 
 const manifest = {
   id: ADDON_ID,
@@ -177,7 +179,7 @@ const manifest = {
 
 const builder = new addonBuilder(manifest);
 
-builder.defineCatalogHandler(async ({ type, id, extra }) => {
+const catalogHandler = async ({ type, id, extra }) => {
   if (id === 'iott-ai-search' || id === 'iott-ai-recommend') {
     const query = extra && extra.search;
     if (!query) return { metas: [] };
@@ -258,7 +260,8 @@ builder.defineCatalogHandler(async ({ type, id, extra }) => {
     console.error(`[catalog] ${id} failed: ${err.message}`);
     return { metas: [] };
   }
-});
+};
+builder.defineCatalogHandler(catalogHandler);
 
 // Public origin used to build RD resolve links. Stremio must be able to
 // reach these, so it cannot be the loopback address the server binds to.
@@ -303,6 +306,16 @@ async function main() {
     const limit = Number(req.query.limit) || undefined;
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.send(renderRunLogPage(runlog.getLog(limit), ADDON_VERSION));
+  });
+
+  app.get('/catalogs', async (_, res) => {
+    // Search catalogs need a query, so only the browsable ones.
+    const rows = await Promise.all(catalogs.filter(c => !c.isSearch).map(async c => {
+      const { metas } = await catalogHandler({ type: c.type, id: c.id, extra: {} });
+      return { name: c.name, type: c.type, metas };
+    }));
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(renderCatalogsPage(rows, ADDON_VERSION));
   });
 
   app.get('/activity', (_, res) => {

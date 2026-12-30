@@ -8,6 +8,7 @@
 
 const config = require('./config');
 const friendRecs = require('./lib/friend_recs');
+const { byReleaseDesc } = require('./lib/charts');
 
 function toMeta(item) {
   return {
@@ -25,7 +26,7 @@ function toMeta(item) {
 async function getCatalog(type) {
   const items = friendRecs.list()
     .filter(it => it.type === type)
-    .sort((a, b) => b.addedAt - a.addedAt)
+    .sort(byReleaseDesc)
     .slice(0, config.MAX_ITEMS)
     .map(toMeta);
 
