@@ -75,6 +75,11 @@ const config = {
   // around exactly that.
   OPENROUTER_MODEL: process.env.OPENROUTER_MODEL || 'openrouter/free',
 
+  // Primary AI provider: any OpenAI-compatible endpoint. See lib/custom-ai.js.
+  AI_BASE_URL: process.env.AI_BASE_URL || '',
+  AI_API_KEY: process.env.AI_API_KEY || '',
+  AI_MODEL: process.env.AI_MODEL || 'free-auto',
+
   // Optional last-resort AI fallback — see lib/cloudflare-ai.js. Used only
   // when every OpenRouter draw in search.js's runSearch fails/times out.
   // Both blank = fallback silently skipped, OpenRouter's own error surfaces.

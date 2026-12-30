@@ -70,7 +70,7 @@ for (const p of servable) {
 // in Stremio's catalog list rather than depending on query phrasing.
 // One entry per real type (Stremio's search box queries both) sharing the
 // same id — see search.js.
-if (config.OPENROUTER_API_KEY) {
+if (config.OPENROUTER_API_KEY || config.AI_API_KEY) {
   for (const type of ['movie', 'series']) {
     catalogs.push({
       type,
@@ -149,7 +149,7 @@ if (!STREAMING) {
   console.warn('[manifest] stream resource not advertised — PROWLARR_API_KEY is not set');
 }
 
-const ADDON_VERSION = '0.6.0';
+const ADDON_VERSION = '0.7.0';
 
 const manifest = {
   id: ADDON_ID,
@@ -174,7 +174,7 @@ const manifest = {
   behaviorHints: {
     configurable: false,
     configurationRequired: false,
-    searchable: Boolean(config.OPENROUTER_API_KEY)
+    searchable: Boolean(config.OPENROUTER_API_KEY || config.AI_API_KEY)
   }
 };
 

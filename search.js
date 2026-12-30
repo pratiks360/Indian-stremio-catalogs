@@ -22,6 +22,7 @@ const config = require('./config');
 const cache = require('./cache');
 const tmdb = require('./tmdb');
 const openrouter = require('./lib/openrouter');
+const customAi = require('./lib/custom-ai');
 const cloudflareAi = require('./lib/cloudflare-ai');
 const { PLATFORMS } = require('./catalog');
 
@@ -121,6 +122,14 @@ async function runSearch(query) {
   const MAX_DRAWS = 3;
   let items = [];
   let lastRaw = '';
+  if (customAi.isConfigured()) {
+    try {
+      lastRaw = await customAi.generateText(prompt);
+      items = parseResponse(lastRaw);
+    } catch (err) {
+      console.warn(`[search] primary AI failed for "${query}": ${err.message}`);
+    }
+  }
   for (let draw = 1; draw <= MAX_DRAWS && !items.length; draw++) {
     try {
       lastRaw = await openrouter.generateText(prompt);
