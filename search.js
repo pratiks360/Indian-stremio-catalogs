@@ -23,6 +23,7 @@ const cache = require('./cache');
 const tmdb = require('./tmdb');
 const openrouter = require('./lib/openrouter');
 const customAi = require('./lib/custom-ai');
+const { parseStudioQuery, studioMovies } = require('./lib/studio');
 const cloudflareAi = require('./lib/cloudflare-ai');
 const { PLATFORMS } = require('./catalog');
 
@@ -113,6 +114,16 @@ function parseResponse(text) {
 }
 
 async function runSearch(query) {
+  const studio = parseStudioQuery(query);
+  if (studio) {
+    try {
+      const films = await studioMovies(studio);
+      console.log(`[search] "${query}": ${films.length} ${studio.company} films from TMDB`);
+      if (films.length) return films;
+    } catch (err) {
+      console.warn(`[search] studio lookup failed for "${query}": ${err.message}`);
+    }
+  }
   const prompt = buildPrompt(query);
 
   // openrouter/free picks a random free model per call. A bad draw (wrong
