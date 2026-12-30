@@ -308,6 +308,10 @@ async function warmAll() {
  * await the refresh, preserving true one-at-a-time sequencing.
  */
 async function refreshAll() {
+  // Otherwise the rebuild below would be served yesterday's feed while it
+  // refreshes in the background.
+  cache.clear('releases:new-ott');
+  cache.clear('catalog:suggested');
   for (const p of Object.values(PLATFORMS)) {
     cache.clear(`catalog:${p.id}`);
     await cache.warm(`catalog:${p.id}`, p.ttl, () => build(p.id));

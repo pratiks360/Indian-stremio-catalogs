@@ -17,6 +17,9 @@ const localseed = require('./lib/localseed');
 const localseedCatalog = require('./lib/localseed_catalog');
 const friendRecs = require('./lib/friend_recs');
 const friendCatalog = require('./friend_catalog');
+const suggestCatalog = require('./suggest_catalog');
+const watchHistory = require('./lib/history');
+const { msUntilNextRefresh } = require('./lib/schedule');
 
 const ADDON_ID = 'community.india.ott.catalogs';
 
@@ -129,6 +132,16 @@ for (const type of ['movie', 'series']) {
   });
 }
 
+// Built from what you open and the friends' list — see suggest_catalog.js.
+for (const type of ['movie', 'series']) {
+  catalogs.push({
+    type,
+    id: 'iott-suggested',
+    name: 'Suggested For You',
+    extra: [{ name: 'skip', isRequired: false }]
+  });
+}
+
 // Streams come from Prowlarr. Without it this stays a catalog-only addon,
 // exactly as before, and playback is left to whatever else is installed.
 const STREAMING = Boolean(config.PROWLARR_API_KEY);
@@ -136,7 +149,7 @@ if (!STREAMING) {
   console.warn('[manifest] stream resource not advertised — PROWLARR_API_KEY is not set');
 }
 
-const ADDON_VERSION = '0.5.1';
+const ADDON_VERSION = '0.6.0';
 
 const manifest = {
   id: ADDON_ID,
@@ -219,6 +232,17 @@ const catalogHandler = async ({ type, id, extra }) => {
     }
   }
 
+  if (id === 'iott-suggested') {
+    try {
+      const { metas, origin } = await suggestCatalog.getCatalog(type);
+      console.log(`[catalog] suggested (${type}) -> ${metas.length} metas`);
+      return { metas, cacheMaxAge: 3600, staleRevalidate: 7200, origin };
+    } catch (err) {
+      console.error(`[catalog] suggested failed: ${err.message}`);
+      return { metas: [] };
+    }
+  }
+
   const langMatch = /^iott-lang-(.+)$/.exec(id);
   const typedMatch = /^iott-(.+)-(movie|series)$/.exec(id);
 
@@ -255,6 +279,7 @@ const PUBLIC_ORIGIN =
 
 if (STREAMING) {
   builder.defineStreamHandler(async ({ type, id }) => {
+    watchHistory.record(String(id).split(':')[0], type);
     try {
       const { streams } = await stream.getStreams(type, id, PUBLIC_ORIGIN);
       console.log(`[stream] ${type} ${id} -> ${streams.length} streams`);
@@ -429,12 +454,17 @@ async function main() {
   // catalog nobody queried after 24h just stayed stale indefinitely. This is
   // the actual daily trigger, independent of traffic.
   const REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000;
-  setInterval(() => {
-    console.log('[refresh] daily rebuild starting');
+  // Catalogs rebuild at 06:00 IST every day. Re-armed after each run so the
+  // time never drifts.
+  const scheduleRefresh = () => setTimeout(() => {
+    console.log('[refresh] 06:00 IST rebuild starting');
     refreshAll()
-      .then(() => console.log('[refresh] daily rebuild done'))
-      .catch(err => console.error('[refresh] daily rebuild failed:', err.message));
-  }, REFRESH_INTERVAL_MS);
+      .then(() => console.log('[refresh] rebuild done'))
+      .catch(err => console.error('[refresh] rebuild failed:', err.message));
+    scheduleRefresh();
+  }, msUntilNextRefresh());
+  scheduleRefresh();
+  console.log(`[boot] next catalog refresh in ${(msUntilNextRefresh() / 3600000).toFixed(1)}h (06:00 IST)`);
 
   // 7-day rolling retention on the activity log — same cadence as the
   // catalog refresh above, plus once at boot so a long-running process
