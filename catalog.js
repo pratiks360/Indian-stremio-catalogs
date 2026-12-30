@@ -13,13 +13,14 @@ const cache = require('./cache');
 const tmdb = require('./tmdb');
 const runlog = require('./runlog');
 const { byReleaseDesc } = require('./lib/charts');
+const newonott = require('./sources/newonott');
 const activityLog = require('./activity-log');
 
 const PLATFORMS = {
   netflix: {
     id: 'netflix',
     name: 'Netflix India',
-    feedName: /netflix/i,
+    feedId: 'netflix',
     source: require('./sources/netflix'),
     providerId: config.WATCH_PROVIDERS.netflix,
     ttl: config.TTL.netflix
@@ -32,7 +33,7 @@ const PLATFORMS = {
   primevideo: {
     id: 'primevideo',
     name: 'Amazon Prime Video India',
-    feedName: /prime|amazon/i,
+    feedId: 'prime',
     source: require('./sources/primevideo'),
     allowDiscover: true,
     providerId: config.WATCH_PROVIDERS.primevideo,
@@ -42,7 +43,7 @@ const PLATFORMS = {
   zee5: {
     id: 'zee5',
     name: 'ZEE5 India',
-    feedName: /zee/i,
+    feedId: 'zee5',
     source: require('./sources/zee5'),
     providerId: config.WATCH_PROVIDERS.zee5,
     ttl: config.TTL.zee5
@@ -51,7 +52,7 @@ const PLATFORMS = {
   jiohotstar: {
     id: 'jiohotstar',
     name: 'JioHotstar India',
-    feedName: /hotstar/i,
+    feedId: 'jiohotstar',
     source: require('./sources/jiohotstar'),
     chartNote: '(JustWatch India chart)',
     allowDiscover: true,
@@ -62,13 +63,64 @@ const PLATFORMS = {
   sonyliv: {
     id: 'sonyliv',
     name: 'SonyLIV India',
-    feedName: /sony/i,
+    feedId: 'sonyliv',
     source: require('./sources/sonyliv'),
     allowDiscover: true,
     providerId: config.WATCH_PROVIDERS.sonyliv,
     ttl: config.TTL.sonyliv
   }
 };
+
+// One feed serves all five platforms and the New on OTT row.
+const releaseFeed = () => cache.get('releases:new-ott', 60 * 60 * 1000, newonott.getReleases);
+
+/** Newest MAX_ITEMS per type, with IMDb ids filled in (rows without one are dropped). */
+async function newestReleases(filter = () => true, limit = config.MAX_ITEMS) {
+  const rows = (await releaseFeed()).filter(filter);
+  const out = [];
+  for (const type of ['movie', 'series']) {
+    let n = 0;
+    for (const r of rows) {
+      if (n === limit) break;
+      if (r.type !== type) continue;
+      const imdb_id = r.imdb_id || await cache.get(`extid:${type}:${r.tmdb_id}`, config.TTL.tmdbResolve,
+        () => tmdb.externalImdbId(type, r.tmdb_id));
+      if (!imdb_id) continue;
+      out.push({ ...r, imdb_id });
+      n++;
+    }
+  }
+  return out;
+}
+
+/** This platform's new releases. Never fails the chart build. */
+async function latestFor(platform) {
+  try {
+    return await newestReleases(r => r.platforms.includes(platform.feedId));
+  } catch (err) {
+    console.warn(`[${platform.id}] no release feed (${err.message})`);
+    return [];
+  }
+}
+
+/**
+ * Chart titles always stay; the platform's newest releases fill the row up to
+ * MAX_ITEMS. The whole row is ordered newest release first, each title once.
+ */
+function newestWithTop(payload, platform, type) {
+  const top = payload.items.filter(it => !type || it.type === type).slice(0, config.MAX_ITEMS);
+  const seen = new Set(top.map(it => it.imdb_id));
+  const latest = (payload.latest || [])
+    .filter(it => (!type || it.type === type) && !seen.has(it.imdb_id))
+    .sort(byReleaseDesc)
+    .slice(0, Math.max(0, config.MAX_ITEMS - top.length));
+  return [
+    ...latest.map(it => ({ it, origin: 'latest' })),
+    ...top.map(it => ({ it, origin: payload.origin }))
+  ]
+    .sort((a, b) => byReleaseDesc(a.it, b.it))
+    .map(({ it, origin }) => toMeta(it, platform, origin));
+}
 
 /**
  * Hydrated payload for one platform.
@@ -202,47 +254,8 @@ function toMeta(item, platform, origin) {
  */
 const LANGUAGE_CATALOGS = {
   'marathi-latest': { id: 'marathi-latest', name: 'Marathi — Latest Releases', language: 'mr' },
-  'new-ott': { id: 'new-ott', name: 'New on OTT — This Week', source: require('./sources/filmychill') }
+  'new-ott': { id: 'new-ott', name: 'New on OTT', feed: true }
 };
-
-/** This platform's new releases, newest first. Never fails the chart build. */
-async function latestFor(platform) {
-  try {
-    // One feed serves all five platforms — don't refetch it per platform.
-    const all = await cache.get('releases:new-ott', 60 * 60 * 1000,
-      () => releaseItems(LANGUAGE_CATALOGS['new-ott'].source));
-    return all
-      .filter(it => platform.feedName.test(it.platform))
-      .sort((a, b) => b.releaseDate.localeCompare(a.releaseDate));
-  } catch (err) {
-    console.warn(`[${platform.id}] no release feed (${err.message})`);
-    return [];
-  }
-}
-
-/** The platform's new releases plus its chart, each title once, newest release first. */
-function newestWithTop(payload, platform, type) {
-  const latest = (payload.latest || []).filter(it => !type || it.type === type);
-  const seen = new Set(latest.map(it => it.imdb_id));
-  const top = payload.items.filter(it => (!type || it.type === type) && !seen.has(it.imdb_id));
-  return [
-    ...latest.map(it => ({ it, origin: 'latest' })),
-    ...top.map(it => ({ it, origin: payload.origin }))
-  ]
-    .sort((a, b) => byReleaseDesc(a.it, b.it))
-    .slice(0, config.MAX_ITEMS)
-    .map(({ it, origin }) => toMeta(it, platform, origin));
-}
-
-/** A release feed hydrated against TMDB, keeping the feed's date and platform. */
-async function releaseItems(source) {
-  const releases = await source.getReleases();
-  const items = await tmdb.resolveMany(releases);
-  return items.map(it => {
-    const r = releases[it.rank - 1];
-    return { ...it, releaseDate: r.releaseDate || it.releaseDate, platform: r.platform };
-  });
-}
 
 async function buildLanguageCatalog(catalogId) {
   const cfg = LANGUAGE_CATALOGS[catalogId];
@@ -250,8 +263,8 @@ async function buildLanguageCatalog(catalogId) {
   const t0 = Date.now();
 
   let movies, series;
-  if (cfg.source) {
-    const all = await releaseItems(cfg.source);
+  if (cfg.feed) {
+    const all = await newestReleases();
     movies = all.filter(it => it.type === 'movie');
     series = all.filter(it => it.type === 'series');
   } else {
@@ -293,8 +306,8 @@ async function getLanguageCatalog(catalogId) {
 }
 
 function toLanguageMeta(item, cfg) {
-  const parts = [cfg.source
-    ? `New on ${item.platform}${item.releaseDate ? ` · ${item.releaseDate}` : ''} (via FilmyChill)`
+  const parts = [cfg.feed
+    ? `New on ${item.platforms.map(id => Object.values(PLATFORMS).find(p => p.feedId === id).name).join(', ')} · ${item.releaseDate}`
     : `New in ${cfg.name.split(' — ')[0]} (via JustWatch/TMDB)`];
   if (item.description) parts.push('\n\n' + item.description);
 

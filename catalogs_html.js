@@ -16,7 +16,7 @@ function poster(m) {
 function renderCatalogsPage(rows, version) {
   const body = `
   <h1>Catalogs</h1>
-  <p class="sub">What Stremio receives, newest release first. Empty catalogs are listed at the end.</p>
+  <p class="sub">What Stremio receives, newest release first. Only Hindi, English and Marathi titles. Empty catalogs are listed at the end.</p>
   ${rows.filter(r => r.metas.length).map(r => `
     <section class="group">
       <h2>${esc(r.name)}${r.type === 'movie' ? ' · Movies' : r.type === 'series' ? ' · Series' : ''} <span class="dim">${r.metas.length}</span></h2>
