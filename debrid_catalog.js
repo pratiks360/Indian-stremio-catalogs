@@ -157,6 +157,8 @@ async function getCatalog(type) {
   const metas = payload.items
     .filter(it => !type || it.type === type)
     .sort(byReleaseDesc)
+    // The same title downloaded twice (two releases) is one card.
+    .filter((it, i, all) => all.findIndex(o => o.imdb_id === it.imdb_id) === i)
     .slice(0, config.MAX_ITEMS)
     .map(toMeta);
 
