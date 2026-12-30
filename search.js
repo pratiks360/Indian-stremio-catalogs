@@ -46,6 +46,7 @@ function buildPrompt(query) {
     'series|Sacred Games|2018',
     '',
     'RULES:',
+    '- The viewer is in India: prefer titles released or streaming in India, and read region-neutral queries ("new releases", "best thrillers") from an Indian viewer\'s point of view.',
     '- Use | as the separator, exactly 3 fields per line.',
     '- type is exactly "movie" or "series".',
     '- year is the 4-digit release year.',
