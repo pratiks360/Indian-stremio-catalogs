@@ -71,7 +71,9 @@ const PLATFORMS = {
   }
 };
 
-// One feed serves all five platforms and the New on OTT row.
+const LATEST_ITEMS = 20;
+
+// One feed serves all five platforms.
 const releaseFeed = () => cache.get('releases:new-ott', 60 * 60 * 1000, newonott.getReleases);
 
 /** Newest MAX_ITEMS per type, with IMDb ids filled in (rows without one are dropped). */
@@ -104,22 +106,18 @@ async function latestFor(platform) {
 }
 
 /**
- * Chart titles always stay; the platform's newest releases fill the row up to
- * MAX_ITEMS. The whole row is ordered newest release first, each title once.
+ * One row per type: the platform's newest releases first, then its chart, each
+ * block newest release first. A title in both shows once, in the newest block.
  */
-function newestWithTop(payload, platform, type) {
-  const top = payload.items.filter(it => !type || it.type === type).slice(0, config.MAX_ITEMS);
-  const seen = new Set(top.map(it => it.imdb_id));
-  const latest = (payload.latest || [])
-    .filter(it => (!type || it.type === type) && !seen.has(it.imdb_id))
-    .sort(byReleaseDesc)
-    .slice(0, Math.max(0, config.MAX_ITEMS - top.length));
+function latestThenTop(payload, platform, type) {
+  const pick = list => list.filter(it => it.type === type).sort(byReleaseDesc);
+  const latest = pick(payload.latest || []).slice(0, LATEST_ITEMS);
+  const seen = new Set(latest.map(it => it.imdb_id));
+  const top = pick(payload.items).filter(it => !seen.has(it.imdb_id)).slice(0, config.MAX_ITEMS);
   return [
-    ...latest.map(it => ({ it, origin: 'latest' })),
-    ...top.map(it => ({ it, origin: payload.origin }))
-  ]
-    .sort((a, b) => byReleaseDesc(a.it, b.it))
-    .map(({ it, origin }) => toMeta(it, platform, origin));
+    ...latest.map(it => toMeta(it, platform, 'latest')),
+    ...top.map(it => toMeta(it, platform, payload.origin))
+  ];
 }
 
 /**
@@ -189,35 +187,7 @@ async function getCatalog(platformId, type) {
 
   const payload = await cache.get(`catalog:${platformId}`, platform.ttl, () => build(platformId));
 
-  const metas = newestWithTop(payload, platform, type);
-
-  return { metas, origin: payload.origin };
-}
-
-/**
- * Movies and series merged into one row. Stremio scopes a normal catalog by
- * type in the URL, so a mixed row needs a custom catalog type
- * (`iott_trending`) — Stremio renders it as its own Discover tab, and each
- * meta still carries its real type (movie/series), which is all Stremio
- * needs for the info page and stream lookup downstream.
- *
- * Ordering: platform rank ascending. For a real weekly chart (Netflix, ZEE5)
- * rank is a single sequence already, so this is a genuine combined order. For
- * Discover-fallback platforms movie and series ranks come from two separate
- * TMDB queries (popularity within each type), so a merged sort here
- * interleaves them by that per-type position rather than a true cross-type
- * ranking — the best ordering available without a shared popularity signal.
- *
- * @param {string} platformId
- * @returns {Promise<{metas:Array, origin:string}>}
- */
-async function getTrendingCatalog(platformId) {
-  const platform = PLATFORMS[platformId];
-  if (!platform) return { metas: [], origin: 'none' };
-
-  const payload = await cache.get(`catalog:${platformId}`, platform.ttl, () => build(platformId));
-
-  const metas = newestWithTop(payload, platform);
+  const metas = latestThenTop(payload, platform, type);
 
   return { metas, origin: payload.origin };
 }
@@ -253,8 +223,7 @@ function toMeta(item, platform, origin) {
  * under the same custom trending type used elsewhere in this addon.
  */
 const LANGUAGE_CATALOGS = {
-  'marathi-latest': { id: 'marathi-latest', name: 'Marathi — Latest Releases', language: 'mr' },
-  'new-ott': { id: 'new-ott', name: 'New on OTT', feed: true }
+  'marathi-latest': { id: 'marathi-latest', name: 'Marathi — Latest Releases', language: 'mr' }
 };
 
 async function buildLanguageCatalog(catalogId) {
@@ -262,17 +231,10 @@ async function buildLanguageCatalog(catalogId) {
   if (!cfg) throw new Error(`unknown language catalog: ${catalogId}`);
   const t0 = Date.now();
 
-  let movies, series;
-  if (cfg.feed) {
-    const all = await newestReleases();
-    movies = all.filter(it => it.type === 'movie');
-    series = all.filter(it => it.type === 'series');
-  } else {
-    [movies, series] = await Promise.all([
-      tmdb.discoverLatestByLanguage(cfg.language, 'movie'),
-      tmdb.discoverLatestByLanguage(cfg.language, 'series')
-    ]);
-  }
+  const [movies, series] = await Promise.all([
+    tmdb.discoverLatestByLanguage(cfg.language, 'movie'),
+    tmdb.discoverLatestByLanguage(cfg.language, 'series')
+  ]);
   const items = [...movies, ...series];
   if (movies.length) runlog.record(`lang:${catalogId}-movie`, movies, false);
   if (series.length) runlog.record(`lang:${catalogId}-series`, series, false);
@@ -306,9 +268,7 @@ async function getLanguageCatalog(catalogId) {
 }
 
 function toLanguageMeta(item, cfg) {
-  const parts = [cfg.feed
-    ? `New on ${item.platforms.map(id => Object.values(PLATFORMS).find(p => p.feedId === id).name).join(', ')} · ${item.releaseDate}`
-    : `New in ${cfg.name.split(' — ')[0]} (via JustWatch/TMDB)`];
+  const parts = [`New in ${cfg.name.split(' — ')[0]} (via JustWatch/TMDB)`];
   if (item.description) parts.push('\n\n' + item.description);
 
   return {
@@ -362,7 +322,6 @@ module.exports = {
   PLATFORMS,
   LANGUAGE_CATALOGS,
   getCatalog,
-  getTrendingCatalog,
   getLanguageCatalog,
   build,
   warmAll,

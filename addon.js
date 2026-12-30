@@ -4,7 +4,7 @@ const { addonBuilder, getRouter } = require('stremio-addon-sdk');
 const express = require('express');
 const config = require('./config');
 const cache = require('./cache');
-const { PLATFORMS, LANGUAGE_CATALOGS, getCatalog, getTrendingCatalog, getLanguageCatalog, warmAll, refreshAll } = require('./catalog');
+const { PLATFORMS, LANGUAGE_CATALOGS, getCatalog, getLanguageCatalog, warmAll, refreshAll } = require('./catalog');
 const search = require('./search');
 const runlog = require('./runlog');
 const { renderRunLogPage } = require('./runlog_html');
@@ -27,12 +27,8 @@ const ADDON_ID = 'community.india.ott.catalogs';
 // (movie/series), which is all Stremio needs downstream.
 const TRENDING_TYPE = 'iott_trending';
 
-/**
- * A Stremio catalog entry is single-type, so each platform contributes two
- * typed entries (movie + series) plus one merged "Trending" entry under the
- * custom type above.
- * Catalog id format: iott-<platform>-<type>, trending row: iott-<platform>-trending
- */
+// Each platform contributes exactly two entries, iott-<platform>-movie and
+// iott-<platform>-series. Only the Marathi row uses the custom type above.
 // Only advertise a catalog we can actually fill. A platform with no ranking
 // source would serve an empty row in Stremio, which looks broken; better to
 // not list it until its scraper exists.
@@ -43,9 +39,7 @@ if (unservable.length) {
 }
 
 const catalogs = [];
-// Listed first: newest releases lead the home screen.
-// Language-scoped "latest releases" rows — not tied to any single platform.
-// Same merged movie+series treatment as the per-platform Trending rows.
+// Language-scoped "latest releases" row — merged movies+series, listed first.
 for (const cfg of Object.values(LANGUAGE_CATALOGS)) {
   catalogs.push({
     type: TRENDING_TYPE,
@@ -60,16 +54,10 @@ for (const p of servable) {
     catalogs.push({
       type,
       id: `iott-${p.id}-${type}`,
-      name: `${p.name} — Top ${type === 'movie' ? 'Movies' : 'Shows'}`,
+      name: `${p.name} — ${type === 'movie' ? 'Movies' : 'Series'}`,
       extra: [{ name: 'skip', isRequired: false }]
     });
   }
-  catalogs.push({
-    type: TRENDING_TYPE,
-    id: `iott-${p.id}-trending`,
-    name: `${p.name} — Trending`,
-    extra: [{ name: 'skip', isRequired: false }]
-  });
 }
 
 // AI Search: free-text search across any movie/series, not scoped to the 5
@@ -148,7 +136,7 @@ if (!STREAMING) {
   console.warn('[manifest] stream resource not advertised — PROWLARR_API_KEY is not set');
 }
 
-const ADDON_VERSION = '0.4.2';
+const ADDON_VERSION = '0.5.0';
 
 const manifest = {
   id: ADDON_ID,
@@ -232,15 +220,11 @@ const catalogHandler = async ({ type, id, extra }) => {
   }
 
   const langMatch = /^iott-lang-(.+)$/.exec(id);
-  const trendingMatch = /^iott-(.+)-trending$/.exec(id);
   const typedMatch = /^iott-(.+)-(movie|series)$/.exec(id);
 
   let platformId, fetcher;
   if (langMatch && type === TRENDING_TYPE) {
     fetcher = () => getLanguageCatalog(langMatch[1]);
-  } else if (trendingMatch && type === TRENDING_TYPE) {
-    platformId = trendingMatch[1];
-    fetcher = () => getTrendingCatalog(platformId);
   } else if (typedMatch && typedMatch[2] === type) {
     platformId = typedMatch[1];
     fetcher = () => getCatalog(platformId, type);
