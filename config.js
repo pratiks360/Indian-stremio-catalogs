@@ -75,6 +75,9 @@ const config = {
   // around exactly that.
   OPENROUTER_MODEL: process.env.OPENROUTER_MODEL || 'openrouter/free',
 
+  // Ratings printed on catalog posters. Blank = plain TMDB posters.
+  RPDB_API_KEY: process.env.RPDB_API_KEY || '',
+
   // Primary AI provider: any OpenAI-compatible endpoint. See lib/custom-ai.js.
   AI_BASE_URL: process.env.AI_BASE_URL || '',
   AI_API_KEY: process.env.AI_API_KEY || '',

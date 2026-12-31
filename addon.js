@@ -17,6 +17,7 @@ const localseed = require('./lib/localseed');
 const localseedCatalog = require('./lib/localseed_catalog');
 const friendRecs = require('./lib/friend_recs');
 const friendCatalog = require('./friend_catalog');
+const { withRatingPosters } = require('./lib/rpdb');
 const suggestCatalog = require('./suggest_catalog');
 const watchHistory = require('./lib/history');
 const { msUntilNextRefresh } = require('./lib/schedule');
@@ -149,7 +150,7 @@ if (!STREAMING) {
   console.warn('[manifest] stream resource not advertised — PROWLARR_API_KEY is not set');
 }
 
-const ADDON_VERSION = '0.7.1';
+const ADDON_VERSION = '0.8.0';
 
 const manifest = {
   id: ADDON_ID,
@@ -180,7 +181,12 @@ const manifest = {
 
 const builder = new addonBuilder(manifest);
 
-const catalogHandler = async ({ type, id, extra }) => {
+const catalogHandler = async args => {
+  const result = await buildCatalog(args);
+  return { ...result, metas: withRatingPosters(result.metas) };
+};
+
+const buildCatalog = async ({ type, id, extra }) => {
   if (id === 'iott-ai-search' || id === 'iott-ai-recommend') {
     const query = extra && extra.search;
     if (!query) return { metas: [] };
